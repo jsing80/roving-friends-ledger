@@ -1,23 +1,123 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { Check, Copy, MessageCircle, Plane, Plus, X, ArrowRight } from "lucide-react";
+import { CURRENCIES, makeTrip, saveTrip, type Trip } from "@/lib/trip";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "SplitKaro — Create a trip group" },
+      { name: "description", content: "Create a trip group, share the link on WhatsApp, and split spends in seconds." },
+      { property: "og:title", content: "SplitKaro — Create a trip group" },
+      { property: "og:description", content: "Split group trip expenses and share over WhatsApp. No login needed." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Home,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const field = "w-full rounded-xl border border-input bg-card px-4 py-3 text-base outline-hidden focus:border-ring focus:ring-3 focus:ring-ring/20";
+
+function Home() {
+  const [name, setName] = useState("Coorg Roadtrip");
+  const [currency, setCurrency] = useState("INR");
+  const [you, setYou] = useState("");
+  const [members, setMembers] = useState<string[]>(["Rahul", "Sneha", "Karthik", "Ananya"]);
+  const [draft, setDraft] = useState("");
+  const [trip, setTrip] = useState<Trip | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const addMember = () => {
+    const parts = draft.split(",").map((p) => p.trim()).filter(Boolean);
+    if (parts.length) setMembers((m) => Array.from(new Set([...m, ...parts])));
+    setDraft("");
+  };
+
+  const create = () => {
+    const t = makeTrip({ name, currency, creator: you || "You", members });
+    saveTrip(t);
+    setTrip(t);
+  };
+
+  const link = trip ? `${window.location.origin}/trip/${trip.id}` : "";
+  const waText = trip ? `Join our "${trip.name}" expense group on SplitKaro 💸\n${link}` : "";
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <main className="mx-auto min-h-screen max-w-md px-5 pb-10 pt-8">
+      <div className="mb-8 flex items-center gap-2">
+        <div className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground"><Plane className="size-5" /></div>
+        <span className="text-lg font-extrabold tracking-tight">SplitKaro</span>
+      </div>
+
+      {!trip ? (
+        <>
+          <h1 className="text-3xl font-extrabold leading-tight tracking-tight">Split the trip,<br /><span className="text-primary">not the friendship.</span></h1>
+          <p className="mt-2 text-muted-foreground">Create a group, drop the link on WhatsApp. No logins.</p>
+
+          <div className="mt-7 space-y-4 rounded-3xl bg-card p-5 shadow-sm ring-1 ring-border">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold">Trip name</span>
+              <input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder="Coorg Roadtrip" />
+            </label>
+            <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+              <label className="block min-w-0">
+                <span className="mb-1.5 block text-sm font-semibold">Your name</span>
+                <input className={field} value={you} onChange={(e) => setYou(e.target.value)} placeholder="e.g. Jyoti" />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold">Currency</span>
+                <select className={field} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                  {CURRENCIES.map((c) => <option key={c} value={c}>{c === "INR" ? "INR ₹" : c}</option>)}
+                </select>
+              </label>
+            </div>
+            <div>
+              <span className="mb-1.5 block text-sm font-semibold">Trip members</span>
+              <div className="flex flex-wrap gap-2">
+                {members.map((m) => (
+                  <span key={m} className="inline-flex items-center gap-1 rounded-full bg-secondary py-1.5 pl-3 pr-1.5 text-sm font-medium text-secondary-foreground">
+                    {m}
+                    <button aria-label={`Remove ${m}`} onClick={() => setMembers(members.filter((x) => x !== m))} className="grid size-5 place-items-center rounded-full hover:bg-accent"><X className="size-3.5" /></button>
+                  </span>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input className={field} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addMember()} placeholder="Add name (comma for many)" aria-label="Add member" />
+                <button onClick={addMember} aria-label="Add member button" className="grid size-12 shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground"><Plus className="size-5" /></button>
+              </div>
+            </div>
+          </div>
+
+          <button onClick={create} disabled={members.length === 0} className="mt-6 w-full rounded-2xl bg-primary py-4 text-base font-bold text-primary-foreground shadow-lg shadow-primary/25 transition active:scale-[0.98] disabled:opacity-50">
+            Create Group & Get Link
+          </button>
+        </>
+      ) : (
+        <div className="animate-in fade-in slide-in-from-bottom-4">
+          <div className="grid size-14 place-items-center rounded-2xl bg-success text-success-foreground"><Check className="size-7" /></div>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight">{trip.name} is ready!</h1>
+          <p className="mt-1 text-muted-foreground">{trip.members.length} members · {trip.currency}. Share this link with the gang.</p>
+
+          <div className="mt-6 flex items-center gap-2 rounded-2xl bg-card p-2 pl-4 ring-1 ring-border">
+            <span className="min-w-0 flex-1 truncate font-mono text-sm">{link}</span>
+            <button
+              onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-secondary px-3 py-2 text-sm font-semibold text-secondary-foreground"
+            >
+              {copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy Link"}
+            </button>
+          </div>
+
+          <a href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noreferrer" className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-whatsapp py-4 font-bold text-success-foreground">
+            <MessageCircle className="size-5" /> Share on WhatsApp
+          </a>
+          <Link to="/trip/$tripId" params={{ tripId: trip.id }} className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-4 font-bold text-primary-foreground">
+            Go to Trip <ArrowRight className="size-5" />
+          </Link>
+          <button onClick={() => setTrip(null)} className="mt-3 w-full py-2 text-sm font-semibold text-muted-foreground">Create another group</button>
+        </div>
+      )}
+    </main>
   );
 }

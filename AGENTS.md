@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Trip state lives in browser localStorage (src/lib/trip.ts) — user asked for a no-backend clickable prototype.
