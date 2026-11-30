@@ -2,8 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { saveTripRemote } from "@/lib/trips.functions";
-import { Check, Copy, MessageCircle, Plane, Plus, X, ArrowRight, ChevronRight } from "lucide-react";
-import { CURRENCIES, listMyTrips, makeTrip, rememberTrip, saveTrip, type MyTrip, type Trip } from "@/lib/trip";
+import { Check, Copy, MessageCircle, Plane, Plus, X, ArrowRight, ArrowLeft, ChevronRight } from "lucide-react";
+import { listMyTrips, loadTrip, makeTrip, rememberTrip, saveTrip, type MyTrip, type Trip } from "@/lib/trip";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -23,7 +23,6 @@ const field = "w-full rounded-xl border border-input bg-card px-4 py-3 text-base
 
 function Home() {
   const [name, setName] = useState("Coorg Roadtrip");
-  const [currency, setCurrency] = useState("INR");
   const [you, setYou] = useState("");
   const [members, setMembers] = useState<string[]>(["Rahul", "Sneha", "Karthik", "Ananya"]);
   const [draft, setDraft] = useState("");
@@ -34,6 +33,12 @@ function Home() {
   const [myTrips, setMyTrips] = useState<MyTrip[]>([]);
   const saveRemote = useServerFn(saveTripRemote);
   useEffect(() => setMyTrips(listMyTrips()), [trip]);
+  useEffect(() => {
+    const id = sessionStorage.getItem("splitkaro:lastCreated");
+    const t = id ? loadTrip(id) : null;
+    if (t) setTrip(t);
+  }, []);
+  const closeShare = () => { sessionStorage.removeItem("splitkaro:lastCreated"); setTrip(null); };
 
   const addMember = () => {
     const parts = draft.split(",").map((p) => p.trim()).filter(Boolean);
@@ -42,18 +47,29 @@ function Home() {
   };
 
   const create = async () => {
-    const t = makeTrip({ name, currency, creator: you || "You", members });
+    const t = makeTrip({ name, currency: "INR", creator: you || "You", members });
     setSaving(true); setError("");
     try {
       await saveRemote({ data: t });
       saveTrip(t);
       rememberTrip(t);
       setTrip(t);
+      sessionStorage.setItem("splitkaro:lastCreated", t.id);
     } catch {
       setError("Couldn't save the trip. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
+  };
+
+  const addToGroup = () => {
+    if (!trip) return;
+    const parts = draft.split(",").map((p) => p.trim()).filter(Boolean);
+    setDraft("");
+    if (!parts.length) return;
+    const t = { ...trip, members: Array.from(new Set([...trip.members, ...parts])) };
+    setTrip(t); saveTrip(t);
+    saveRemote({ data: t }).catch(() => setError("Couldn't save the new member."));
   };
 
   const link = trip ? `${window.location.origin}/trip/${trip.id}` : "";
@@ -95,16 +111,10 @@ function Home() {
               <span className="mb-1.5 block text-sm font-semibold">Trip name</span>
               <input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder="Coorg Roadtrip" />
             </label>
-            <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
-              <label className="block min-w-0">
+            <div>
+              <label className="block">
                 <span className="mb-1.5 block text-sm font-semibold">Your name</span>
                 <input className={field} value={you} onChange={(e) => setYou(e.target.value)} placeholder="e.g. Jyoti" />
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-semibold">Currency</span>
-                <select className={field} value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                  {CURRENCIES.map((c) => <option key={c} value={c}>{c === "INR" ? "INR ₹" : c}</option>)}
-                </select>
               </label>
             </div>
             <div>
@@ -131,11 +141,23 @@ function Home() {
         </>
       ) : (
         <div className="animate-in fade-in slide-in-from-bottom-4">
+          <button onClick={closeShare} className="mb-4 inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground"><ArrowLeft className="size-4" /> Back</button>
           <div className="grid size-14 place-items-center rounded-2xl bg-success text-success-foreground"><Check className="size-7" /></div>
           <h1 className="mt-4 text-3xl font-extrabold tracking-tight">{trip.name} is ready!</h1>
-          <p className="mt-1 text-muted-foreground">{trip.members.length} members · {trip.currency}. Share this link with the gang.</p>
+          <p className="mt-1 text-muted-foreground">{trip.members.length} members · Share this link with the gang.</p>
 
-          <div className="mt-6 flex items-center gap-2 rounded-2xl bg-card p-2 pl-4 ring-1 ring-border">
+          <div className="mt-5 rounded-2xl bg-card p-4 ring-1 ring-border">
+            <span className="mb-2 block text-sm font-semibold">Group members</span>
+            <div className="flex flex-wrap gap-2">
+              {trip.members.map((m) => <span key={m} className="rounded-full bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground">{m}</span>)}
+            </div>
+            <div className="mt-3 flex gap-2">
+              <input className={field} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addToGroup()} placeholder="Add someone to the group" aria-label="Add to group" />
+              <button onClick={addToGroup} aria-label="Add to group button" className="grid size-12 shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground"><Plus className="size-5" /></button>
+            </div>
+          </div>
+
+          <div className="mt-4 flex items-center gap-2 rounded-2xl bg-card p-2 pl-4 ring-1 ring-border">
             <span className="min-w-0 flex-1 truncate font-mono text-sm">{link}</span>
             <button
               onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
@@ -151,7 +173,7 @@ function Home() {
           <Link to="/trip/$tripId" params={{ tripId: trip.id }} className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-4 font-bold text-primary-foreground">
             Go to Trip <ArrowRight className="size-5" />
           </Link>
-          <button onClick={() => setTrip(null)} className="mt-3 w-full py-2 text-sm font-semibold text-muted-foreground">Create another group</button>
+          <button onClick={closeShare} className="mt-3 w-full py-2 text-sm font-semibold text-muted-foreground">Create another group</button>
         </div>
       )}
     </main>

@@ -1,6 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Plane, Plus, Share2, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Plane, Plus, Share2, Trash2, UserPlus, X } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { getTripRemote, saveTripRemote } from "@/lib/trips.functions";
 import { computeNet, computeTransfers, formatMoney, listMyTrips, loadTrip, makeTrip, newId, rememberTrip, saveTrip, type MyTrip, type Spend, type Trip } from "@/lib/trip";
@@ -68,6 +68,9 @@ function TripPage() {
 
 function TripView({ trip, update, syncError }: { trip: Trip; update: (t: Trip) => void; syncError: boolean }) {
   const [switching, setSwitching] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const [page, setPage] = useState(0);
   const [editing, setEditing] = useState<Spend | "new" | null>(null);
   const [drag, setDrag] = useState(0);
@@ -87,12 +90,15 @@ function TripView({ trip, update, syncError }: { trip: Trip; update: (t: Trip) =
     <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden">
       <header className="shrink-0 bg-primary px-5 pb-4 pt-5 text-primary-foreground">
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-          <Link to="/" aria-label="Home" className="grid size-9 place-items-center rounded-full bg-primary-foreground/15"><ArrowLeft className="size-5" /></Link>
+          <button onClick={() => (canGoBack ? router.history.back() : router.navigate({ to: "/" }))} aria-label="Back" className="grid size-9 place-items-center rounded-full bg-primary-foreground/15"><ArrowLeft className="size-5" /></button>
           <button onClick={() => setSwitching(true)} aria-label="Switch trip" className="min-w-0 text-left">
             <span className="flex items-center gap-1"><span className="truncate text-lg font-extrabold">{trip.name}</span><ChevronDown className="size-4 shrink-0 opacity-80" /></span>
             <span className="block text-xs opacity-80">{trip.members.length} members · Total {fmt(total)}{syncError ? " · Not synced" : " · Saved"}</span>
           </button>
+          <div className="flex gap-2">
+          <button onClick={() => setManaging(true)} aria-label="Members" className="grid size-9 place-items-center rounded-full bg-primary-foreground/15"><UserPlus className="size-4.5" /></button>
           <button onClick={share} aria-label="Share trip" className="grid size-9 place-items-center rounded-full bg-primary-foreground/15"><Share2 className="size-4.5" /></button>
+          </div>
         </div>
         <div role="tablist" className="relative mt-4 grid grid-cols-2 rounded-full bg-primary-foreground/15 p-1">
           <span className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-card transition-transform duration-300" style={{ transform: `translateX(${page * 100}%)` }} />
@@ -146,6 +152,7 @@ function TripView({ trip, update, syncError }: { trip: Trip; update: (t: Trip) =
           onDelete={(id) => { update({ ...trip, spends: trip.spends.filter((x) => x.id !== id) }); setEditing(null); }}
         />
       )}
+      {managing && <MembersSheet trip={trip} update={update} onClose={() => setManaging(false)} />}
       {switching && <TripSwitcher currentId={trip.id} onClose={() => setSwitching(false)} />}
       {toast && <div className="fixed bottom-24 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-sm text-background">{toast}</div>}
     </div>
@@ -330,6 +337,41 @@ function TripSwitcher({ currentId, onClose }: { currentId: string; onClose: () =
           ))}
         </ul>
         <Link to="/" onClick={onClose} className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-3.5 font-bold text-primary-foreground"><Plus className="size-5" /> New trip</Link>
+      </div>
+    </div>
+  );
+}
+
+function MembersSheet({ trip, update, onClose }: { trip: Trip; update: (t: Trip) => void; onClose: () => void }) {
+  const [draft, setDraft] = useState("");
+  const used = (m: string) => trip.spends.some((s) => s.paidBy === m || s.sharedWith.includes(m));
+  const add = () => {
+    const parts = draft.split(",").map((p) => p.trim()).filter(Boolean);
+    setDraft("");
+    if (parts.length) update({ ...trip, members: Array.from(new Set([...trip.members, ...parts])) });
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center">
+      <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-foreground/40 animate-in fade-in" />
+      <div role="dialog" aria-label="Group members" className="relative max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-background p-5 pb-8 animate-in slide-in-from-bottom duration-300">
+        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-border" />
+        <h2 className="mb-3 text-xl font-extrabold">Group members</h2>
+        <ul className="space-y-2">
+          {trip.members.map((m) => (
+            <li key={m} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-3 ring-1 ring-border">
+              <Avatar name={m} small />
+              <span className="min-w-0 truncate font-semibold">{m}</span>
+              {used(m) ? <span className="text-xs text-muted-foreground">Has spends</span> : (
+                <button aria-label={`Remove ${m}`} onClick={() => update({ ...trip, members: trip.members.filter((x) => x !== m) })} className="grid size-8 place-items-center rounded-full bg-muted"><X className="size-4" /></button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4 flex gap-2">
+          <input className={field} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Add member (comma for many)" aria-label="New member name" />
+          <button onClick={add} aria-label="Add member" className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Plus className="size-5" /></button>
+        </div>
+        <button onClick={onClose} className="mt-4 w-full rounded-2xl bg-secondary py-3.5 font-bold text-secondary-foreground">Done</button>
       </div>
     </div>
   );
