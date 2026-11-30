@@ -3,6 +3,8 @@
 Build a mobile-first clickable prototype for a group trip expense-splitting web app designed for quick sharing over WhatsApp (no login required).
 
 Quick Miro flow for user journey:
+
+
 <img width="580" height="339" alt="image" src="https://github.com/user-attachments/assets/e487456d-550f-41db-8891-d26355537fd4" />
 
 Core Screens & Flow:
