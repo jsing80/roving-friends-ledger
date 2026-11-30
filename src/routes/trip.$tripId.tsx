@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Plus, Share2, Trash2, X } from "lucide-react";
-import { computeNet, computeTransfers, formatMoney, loadTrip, makeTrip, newId, saveTrip, type Spend, type Trip } from "@/lib/trip";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Plane, Plus, Share2, Trash2, X } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { getTripRemote, saveTripRemote } from "@/lib/trips.functions";
+import { computeNet, computeTransfers, formatMoney, listMyTrips, loadTrip, makeTrip, newId, rememberTrip, saveTrip, type MyTrip, type Spend, type Trip } from "@/lib/trip";
 
 export const Route = createFileRoute("/trip/$tripId")({
   head: () => ({
@@ -21,19 +23,39 @@ export const Route = createFileRoute("/trip/$tripId")({
 function TripPage() {
   const { tripId } = Route.useParams();
   const [trip, setTrip] = useState<Trip | null | undefined>(undefined);
+  const [syncError, setSyncError] = useState(false);
+  const getRemote = useServerFn(getTripRemote);
+  const saveRemote = useServerFn(saveTripRemote);
+  const edited = useRef(false);
 
   useEffect(() => {
-    setTrip(loadTrip(tripId));
-  }, [tripId]);
+    let live = true;
+    edited.current = false;
+    const local = loadTrip(tripId);
+    setTrip(local ?? undefined);
+    getRemote({ data: { id: tripId } })
+      .then(async (remote) => {
+        if (!live || edited.current) return;
+        if (remote) { saveTrip(remote); rememberTrip(remote); setTrip(remote); }
+        else if (local) { await saveRemote({ data: local }); rememberTrip(local); }
+        else setTrip(null);
+      })
+      .catch(() => { if (live) { setSyncError(true); if (!local) setTrip(null); } });
+    return () => { live = false; };
+  }, [tripId, getRemote, saveRemote]);
 
-  const update = (t: Trip) => { saveTrip(t); setTrip(t); };
+  const update = (t: Trip) => {
+    edited.current = true;
+    saveTrip(t); rememberTrip(t); setTrip(t);
+    saveRemote({ data: t }).then(() => setSyncError(false)).catch(() => setSyncError(true));
+  };
 
   if (trip === undefined) return <div className="min-h-screen" />;
   if (trip === null)
     return (
       <main className="mx-auto max-w-md px-5 pt-20 text-center">
-        <h1 className="text-2xl font-extrabold">Trip not found on this device</h1>
-        <p className="mt-2 text-muted-foreground">This prototype keeps trips on the phone that created them.</p>
+        <h1 className="text-2xl font-extrabold">Trip not found</h1>
+        <p className="mt-2 text-muted-foreground">This link doesn't match a saved trip. Check the link, or start a demo trip.</p>
         <button
           onClick={() => update(makeTrip({ id: tripId, name: "Coorg Roadtrip", currency: "INR", creator: "Rahul", members: ["Sneha", "Karthik", "Ananya"] }))}
           className="mt-6 w-full rounded-2xl bg-primary py-4 font-bold text-primary-foreground"
@@ -41,10 +63,11 @@ function TripPage() {
         <Link to="/" className="mt-3 block py-2 font-semibold text-muted-foreground">Create a new group</Link>
       </main>
     );
-  return <TripView trip={trip} update={update} />;
+  return <TripView trip={trip} update={update} syncError={syncError} />;
 }
 
-function TripView({ trip, update }: { trip: Trip; update: (t: Trip) => void }) {
+function TripView({ trip, update, syncError }: { trip: Trip; update: (t: Trip) => void; syncError: boolean }) {
+  const [switching, setSwitching] = useState(false);
   const [page, setPage] = useState(0);
   const [editing, setEditing] = useState<Spend | "new" | null>(null);
   const [drag, setDrag] = useState(0);
@@ -65,10 +88,10 @@ function TripView({ trip, update }: { trip: Trip; update: (t: Trip) => void }) {
       <header className="shrink-0 bg-primary px-5 pb-4 pt-5 text-primary-foreground">
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
           <Link to="/" aria-label="Home" className="grid size-9 place-items-center rounded-full bg-primary-foreground/15"><ArrowLeft className="size-5" /></Link>
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-extrabold">{trip.name}</h1>
-            <p className="text-xs opacity-80">{trip.members.length} members · Total {fmt(total)}</p>
-          </div>
+          <button onClick={() => setSwitching(true)} aria-label="Switch trip" className="min-w-0 text-left">
+            <span className="flex items-center gap-1"><span className="truncate text-lg font-extrabold">{trip.name}</span><ChevronDown className="size-4 shrink-0 opacity-80" /></span>
+            <span className="block text-xs opacity-80">{trip.members.length} members · Total {fmt(total)}{syncError ? " · Not synced" : " · Saved"}</span>
+          </button>
           <button onClick={share} aria-label="Share trip" className="grid size-9 place-items-center rounded-full bg-primary-foreground/15"><Share2 className="size-4.5" /></button>
         </div>
         <div role="tablist" className="relative mt-4 grid grid-cols-2 rounded-full bg-primary-foreground/15 p-1">
@@ -123,6 +146,7 @@ function TripView({ trip, update }: { trip: Trip; update: (t: Trip) => void }) {
           onDelete={(id) => { update({ ...trip, spends: trip.spends.filter((x) => x.id !== id) }); setEditing(null); }}
         />
       )}
+      {switching && <TripSwitcher currentId={trip.id} onClose={() => setSwitching(false)} />}
       {toast && <div className="fixed bottom-24 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-sm text-background">{toast}</div>}
     </div>
   );
@@ -280,6 +304,32 @@ function Balances({ trip, fmt, update }: { trip: Trip; fmt: (n: number) => strin
           })}
         </ul>
         <p className="mt-2 px-1 text-xs text-muted-foreground">Tap a badge to mark settled.</p>
+      </div>
+    </div>
+  );
+}
+
+function TripSwitcher({ currentId, onClose }: { currentId: string; onClose: () => void }) {
+  const [list, setList] = useState<MyTrip[]>([]);
+  useEffect(() => setList(listMyTrips()), []);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center">
+      <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-foreground/40 animate-in fade-in" />
+      <div role="dialog" aria-label="My trips" className="relative max-h-[80dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-background p-5 pb-8 animate-in slide-in-from-bottom duration-300">
+        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-border" />
+        <h2 className="mb-3 text-xl font-extrabold">My trips</h2>
+        <ul className="space-y-2">
+          {list.map((t) => (
+            <li key={t.id}>
+              <Link to="/trip/$tripId" params={{ tripId: t.id }} onClick={onClose} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl p-3 ring-1 ${t.id === currentId ? "bg-secondary ring-primary/40" : "bg-card ring-border"}`}>
+                <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground"><Plane className="size-4" /></span>
+                <span className="min-w-0 truncate font-bold">{t.name}</span>
+                {t.id === currentId && <Check className="size-4 text-primary" />}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link to="/" onClick={onClose} className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-3.5 font-bold text-primary-foreground"><Plus className="size-5" /> New trip</Link>
       </div>
     </div>
   );

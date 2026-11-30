@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { Check, Copy, MessageCircle, Plane, Plus, X, ArrowRight } from "lucide-react";
-import { CURRENCIES, makeTrip, saveTrip, type Trip } from "@/lib/trip";
+import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { saveTripRemote } from "@/lib/trips.functions";
+import { Check, Copy, MessageCircle, Plane, Plus, X, ArrowRight, ChevronRight } from "lucide-react";
+import { CURRENCIES, listMyTrips, makeTrip, rememberTrip, saveTrip, type MyTrip, type Trip } from "@/lib/trip";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -27,6 +29,11 @@ function Home() {
   const [draft, setDraft] = useState("");
   const [trip, setTrip] = useState<Trip | null>(null);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [myTrips, setMyTrips] = useState<MyTrip[]>([]);
+  const saveRemote = useServerFn(saveTripRemote);
+  useEffect(() => setMyTrips(listMyTrips()), [trip]);
 
   const addMember = () => {
     const parts = draft.split(",").map((p) => p.trim()).filter(Boolean);
@@ -34,10 +41,19 @@ function Home() {
     setDraft("");
   };
 
-  const create = () => {
+  const create = async () => {
     const t = makeTrip({ name, currency, creator: you || "You", members });
-    saveTrip(t);
-    setTrip(t);
+    setSaving(true); setError("");
+    try {
+      await saveRemote({ data: t });
+      saveTrip(t);
+      rememberTrip(t);
+      setTrip(t);
+    } catch {
+      setError("Couldn't save the trip. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const link = trip ? `${window.location.origin}/trip/${trip.id}` : "";
@@ -52,6 +68,25 @@ function Home() {
 
       {!trip ? (
         <>
+          {myTrips.length > 0 && (
+            <section className="mb-8">
+              <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">My trips</h2>
+              <ul className="divide-y divide-border overflow-hidden rounded-3xl bg-card shadow-sm ring-1 ring-border">
+                {myTrips.map((t) => (
+                  <li key={t.id}>
+                    <Link to="/trip/$tripId" params={{ tripId: t.id }} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-4">
+                      <span className="grid size-10 place-items-center rounded-xl bg-secondary text-secondary-foreground"><Plane className="size-5" /></span>
+                      <span className="min-w-0">
+                        <span className="block truncate font-bold">{t.name}</span>
+                        <span className="block text-xs text-muted-foreground">Opened {new Date(t.visitedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
+                      </span>
+                      <ChevronRight className="size-5 text-muted-foreground" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight">Split the trip,<br /><span className="text-primary">not the friendship.</span></h1>
           <p className="mt-2 text-muted-foreground">Create a group, drop the link on WhatsApp. No logins.</p>
 
@@ -89,9 +124,10 @@ function Home() {
             </div>
           </div>
 
-          <button onClick={create} disabled={members.length === 0} className="mt-6 w-full rounded-2xl bg-primary py-4 text-base font-bold text-primary-foreground shadow-lg shadow-primary/25 transition active:scale-[0.98] disabled:opacity-50">
-            Create Group & Get Link
+          <button onClick={create} disabled={members.length === 0 || saving} className="mt-6 w-full rounded-2xl bg-primary py-4 text-base font-bold text-primary-foreground shadow-lg shadow-primary/25 transition active:scale-[0.98] disabled:opacity-50">
+            {saving ? "Creating…" : "Create Group & Get Link"}
           </button>
+          {error && <p className="mt-3 text-center text-sm text-destructive">{error}</p>}
         </>
       ) : (
         <div className="animate-in fade-in slide-in-from-bottom-4">

@@ -87,6 +87,30 @@ export function newId() {
   return crypto.randomUUID().slice(0, 8);
 }
 
+export function newTripId() {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+}
+
+export type MyTrip = { id: string; name: string; visitedAt: number };
+const MY = "splitkaro:mytrips";
+
+export function listMyTrips(): MyTrip[] {
+  try {
+    return (JSON.parse(localStorage.getItem(MY) ?? "[]") as MyTrip[]).sort((a, b) => b.visitedAt - a.visitedAt);
+  } catch {
+    return [];
+  }
+}
+
+export function rememberTrip(t: { id: string; name: string }) {
+  const rest = listMyTrips().filter((x) => x.id !== t.id);
+  localStorage.setItem(MY, JSON.stringify([{ id: t.id, name: t.name, visitedAt: Date.now() }, ...rest]));
+}
+
+export function forgetTrip(id: string) {
+  localStorage.setItem(MY, JSON.stringify(listMyTrips().filter((x) => x.id !== id)));
+}
+
 function daysAgo(n: number) {
   const d = new Date();
   d.setDate(d.getDate() - n);
@@ -106,7 +130,7 @@ export function sampleSpends(members: string[]): Spend[] {
 export function makeTrip(input: { name: string; currency: string; creator: string; members: string[]; id?: string }): Trip {
   const members = Array.from(new Set([input.creator, ...input.members].map((m) => m.trim()).filter(Boolean)));
   return {
-    id: input.id ?? newId(),
+    id: input.id ?? newTripId(),
     name: input.name.trim() || "My Trip",
     currency: input.currency,
     creator: input.creator.trim(),
