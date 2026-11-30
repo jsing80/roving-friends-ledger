@@ -139,3 +139,14 @@ export function makeTrip(input: { name: string; currency: string; creator: strin
     settled: {},
   };
 }
+
+/** Remove a member: spends they paid are deleted; they are dropped from shared spends (spends left with nobody are deleted). */
+export function removeMember(trip: Trip, m: string): Trip {
+  const spends = trip.spends
+    .filter((s) => s.paidBy !== m)
+    .map((s) => ({ ...s, sharedWith: s.sharedWith.filter((x) => x !== m) }))
+    .filter((s) => s.sharedWith.length > 0);
+  const settled = { ...trip.settled };
+  delete settled[m];
+  return { ...trip, members: trip.members.filter((x) => x !== m), spends, settled };
+}

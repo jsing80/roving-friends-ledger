@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { saveTripRemote } from "@/lib/trips.functions";
 import { Check, Copy, MessageCircle, Plane, Plus, X, ArrowRight, ArrowLeft, ChevronRight } from "lucide-react";
-import { listMyTrips, loadTrip, makeTrip, rememberTrip, saveTrip, type MyTrip, type Trip } from "@/lib/trip";
+import { listMyTrips, loadTrip, removeMember, makeTrip, rememberTrip, saveTrip, type MyTrip, type Trip } from "@/lib/trip";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -70,6 +70,13 @@ function Home() {
     const t = { ...trip, members: Array.from(new Set([...trip.members, ...parts])) };
     setTrip(t); saveTrip(t);
     saveRemote({ data: t }).catch(() => setError("Couldn't save the new member."));
+  };
+
+  const removeFromGroup = (m: string) => {
+    if (!trip) return;
+    const t = removeMember(trip, m);
+    setTrip(t); saveTrip(t);
+    saveRemote({ data: t }).catch(() => setError("Couldn't save the change."));
   };
 
   const link = trip ? `${window.location.origin}/trip/${trip.id}` : "";
@@ -149,7 +156,12 @@ function Home() {
           <div className="mt-5 rounded-2xl bg-card p-4 ring-1 ring-border">
             <span className="mb-2 block text-sm font-semibold">Group members</span>
             <div className="flex flex-wrap gap-2">
-              {trip.members.map((m) => <span key={m} className="rounded-full bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground">{m}</span>)}
+              {trip.members.map((m) => (
+                <span key={m} className="inline-flex items-center gap-1 rounded-full bg-secondary py-1.5 pl-3 pr-1.5 text-sm font-medium text-secondary-foreground">
+                  {m}
+                  <button aria-label={`Remove ${m} from group`} onClick={() => removeFromGroup(m)} className="grid size-5 place-items-center rounded-full hover:bg-accent"><X className="size-3.5" /></button>
+                </span>
+              ))}
             </div>
             <div className="mt-3 flex gap-2">
               <input className={field} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addToGroup()} placeholder="Add someone to the group" aria-label="Add to group" />

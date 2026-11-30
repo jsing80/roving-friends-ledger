@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Plane, Plus, Share2, Trash2, UserPlus, X } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { getTripRemote, saveTripRemote } from "@/lib/trips.functions";
-import { computeNet, computeTransfers, formatMoney, listMyTrips, loadTrip, makeTrip, newId, rememberTrip, saveTrip, type MyTrip, type Spend, type Trip } from "@/lib/trip";
+import { computeNet, computeTransfers, formatMoney, listMyTrips, loadTrip, makeTrip, newId, rememberTrip, removeMember, saveTrip, type MyTrip, type Spend, type Trip } from "@/lib/trip";
 
 export const Route = createFileRoute("/trip/$tripId")({
   head: () => ({
@@ -345,6 +345,8 @@ function TripSwitcher({ currentId, onClose }: { currentId: string; onClose: () =
 function MembersSheet({ trip, update, onClose }: { trip: Trip; update: (t: Trip) => void; onClose: () => void }) {
   const [draft, setDraft] = useState("");
   const used = (m: string) => trip.spends.some((s) => s.paidBy === m || s.sharedWith.includes(m));
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const paidCount = (m: string) => trip.spends.filter((s) => s.paidBy === m).length;
   const add = () => {
     const parts = draft.split(",").map((p) => p.trim()).filter(Boolean);
     setDraft("");
@@ -361,12 +363,24 @@ function MembersSheet({ trip, update, onClose }: { trip: Trip; update: (t: Trip)
             <li key={m} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-3 ring-1 ring-border">
               <Avatar name={m} small />
               <span className="min-w-0 truncate font-semibold">{m}</span>
-              {used(m) ? <span className="text-xs text-muted-foreground">Has spends</span> : (
-                <button aria-label={`Remove ${m}`} onClick={() => update({ ...trip, members: trip.members.filter((x) => x !== m) })} className="grid size-8 place-items-center rounded-full bg-muted"><X className="size-4" /></button>
-              )}
+              <button aria-label={`Remove ${m}`} onClick={() => setConfirm(m)} className="grid size-8 place-items-center rounded-full bg-muted"><X className="size-4" /></button>
             </li>
           ))}
         </ul>
+        {confirm && (
+          <div role="alertdialog" aria-label={`Remove ${confirm}?`} className="mt-4 rounded-2xl bg-card p-4 ring-1 ring-destructive/40">
+            <p className="font-bold">Remove {confirm} from the group?</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {used(confirm)
+                ? `${paidCount(confirm) ? `${paidCount(confirm)} spend(s) ${confirm} paid will be deleted, and ` : ""}${confirm} will be taken out of shared spends. Balances will update.`
+                : "They have no spends yet."}
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button onClick={() => setConfirm(null)} className="rounded-xl bg-muted py-2.5 font-semibold">Cancel</button>
+              <button onClick={() => { update(removeMember(trip, confirm)); setConfirm(null); }} className="rounded-xl bg-destructive py-2.5 font-semibold text-destructive-foreground">Remove</button>
+            </div>
+          </div>
+        )}
         <div className="mt-4 flex gap-2">
           <input className={field} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Add member (comma for many)" aria-label="New member name" />
           <button onClick={add} aria-label="Add member" className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Plus className="size-5" /></button>
